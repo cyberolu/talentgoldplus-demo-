@@ -223,6 +223,39 @@ service firebase.storage {
       allow delete: if ownsFolder(userId);
     }
 
+  /* =====================================================
+   COMMUNITY POSTS
+
+   Community photos and videos are available only
+   to active signed-in members.
+
+   Images: max 10 MB
+   Videos: max 50 MB
+===================================================== */
+
+match /communityPosts/{userId}/{allPaths=**} {
+
+  allow read: if activeUser();
+
+  allow create,
+        update: if ownsFolder(userId)
+
+    && (
+      (
+        isImage()
+        && request.resource.size < 10 * 1024 * 1024
+      )
+
+      ||
+
+      (
+        isVideo()
+        && request.resource.size < 50 * 1024 * 1024
+      )
+    );
+
+  allow delete: if ownsFolder(userId);
+}
 
     /* =====================================================
        DEFAULT DENY

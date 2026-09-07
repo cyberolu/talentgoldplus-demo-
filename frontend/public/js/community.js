@@ -33,6 +33,11 @@ const selectedMediaName = document.getElementById("selectedMediaName");
 const communityFeed = document.getElementById("communityFeed");
 const postUserImage = document.getElementById("postUserImage");
 
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
+
+let mediaPreviewUrl = null;
+
 let currentUser = null;
 let currentUserData = null;
 let unsubscribePosts = null;
@@ -154,10 +159,129 @@ if (chooseMediaBtn && postMedia) {
 
 if (postMedia) {
   postMedia.addEventListener("change", () => {
-    const file = postMedia.files[0];
+    const file = postMedia.files?.[0];
 
-    if (file && selectedMediaName) {
-      selectedMediaName.textContent = file.name;
+    // Remove any previous preview URL
+    if (mediaPreviewUrl) {
+      URL.revokeObjectURL(mediaPreviewUrl);
+      mediaPreviewUrl = null;
+    }
+
+    const oldPreview = document.getElementById("communityMediaPreview");
+
+    if (oldPreview) {
+      oldPreview.remove();
+    }
+
+    if (!file) {
+      if (selectedMediaName) {
+        selectedMediaName.textContent = "";
+      }
+
+      return;
+    }
+
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+
+    if (!isImage && !isVideo) {
+      alert("Please choose an image or video file.");
+      postMedia.value = "";
+
+      if (selectedMediaName) {
+        selectedMediaName.textContent = "";
+      }
+
+      return;
+    }
+
+    if (isImage && file.size > MAX_IMAGE_SIZE) {
+      alert("Images must be 10 MB or smaller.");
+      postMedia.value = "";
+
+      if (selectedMediaName) {
+        selectedMediaName.textContent = "";
+      }
+
+      return;
+    }
+
+    if (isVideo && file.size > MAX_VIDEO_SIZE) {
+      alert("Videos must be 50 MB or smaller.");
+      postMedia.value = "";
+
+      if (selectedMediaName) {
+        selectedMediaName.textContent = "";
+      }
+
+      return;
+    }
+
+    if (selectedMediaName) {
+      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+
+      selectedMediaName.textContent =
+        `${file.name} (${sizeMB} MB)`;
+    }
+
+    mediaPreviewUrl = URL.createObjectURL(file);
+
+    const preview = document.createElement("div");
+
+    preview.id = "communityMediaPreview";
+    preview.className = "community-media-preview";
+
+    if (isImage) {
+      const image = document.createElement("img");
+
+      image.src = mediaPreviewUrl;
+      image.alt = "Selected photo preview";
+      image.className = "community-preview-media";
+
+      preview.appendChild(image);
+    }
+
+    if (isVideo) {
+      const video = document.createElement("video");
+
+      video.src = mediaPreviewUrl;
+      video.controls = true;
+      video.preload = "metadata";
+      video.className = "community-preview-media";
+
+      preview.appendChild(video);
+    }
+
+    const removeButton = document.createElement("button");
+
+    removeButton.type = "button";
+    removeButton.className = "remove-community-media";
+    removeButton.textContent = "Remove";
+
+    removeButton.addEventListener("click", () => {
+      postMedia.value = "";
+
+      if (mediaPreviewUrl) {
+        URL.revokeObjectURL(mediaPreviewUrl);
+        mediaPreviewUrl = null;
+      }
+
+      preview.remove();
+
+      if (selectedMediaName) {
+        selectedMediaName.textContent = "";
+      }
+    });
+
+    preview.appendChild(removeButton);
+
+    if (selectedMediaName) {
+      selectedMediaName.insertAdjacentElement(
+        "afterend",
+        preview
+      );
+    } else {
+      postForm.appendChild(preview);
     }
   });
 }
@@ -168,6 +292,26 @@ if (postForm) {
 
     const text = postText.value.trim();
     const file = postMedia.files[0];
+
+    if (file) {
+  const isImage = file.type.startsWith("image/");
+  const isVideo = file.type.startsWith("video/");
+
+  if (!isImage && !isVideo) {
+    alert("Please choose an image or video file.");
+    return;
+  }
+
+  if (isImage && file.size > MAX_IMAGE_SIZE) {
+    alert("Images must be 10 MB or smaller.");
+    return;
+  }
+
+  if (isVideo && file.size > MAX_VIDEO_SIZE) {
+    alert("Videos must be 50 MB or smaller.");
+    return;
+  }
+}
 
     if (!text && !file) {
       alert("Please write something or choose a photo/video.");
@@ -217,6 +361,19 @@ if (postForm) {
       if (selectedMediaName) {
         selectedMediaName.textContent = "";
       }
+
+      const preview =
+  document.getElementById("communityMediaPreview");
+
+if (preview) {
+  preview.remove();
+}
+
+if (mediaPreviewUrl) {
+  URL.revokeObjectURL(mediaPreviewUrl);
+  mediaPreviewUrl = null;
+}
+
     } catch (error) {
       console.error(error);
       alert(error.message);
