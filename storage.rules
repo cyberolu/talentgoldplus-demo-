@@ -235,26 +235,26 @@ service firebase.storage {
 
 match /communityPosts/{userId}/{allPaths=**} {
 
-  allow read: if activeUser();
+  allow read: if signedIn();
 
   allow create,
-        update: if ownsFolder(userId)
-
+        update: if signedIn()
+    && request.auth.uid == userId
     && (
       (
         isImage()
         && request.resource.size < 10 * 1024 * 1024
       )
-
       ||
-
       (
-        isVideo()
+        request.resource.contentType != null
+        && request.resource.contentType.matches("video/.*")
         && request.resource.size < 50 * 1024 * 1024
       )
     );
 
-  allow delete: if ownsFolder(userId);
+  allow delete: if signedIn()
+    && request.auth.uid == userId;
 }
 
     /* =====================================================
