@@ -1,4 +1,5 @@
 /__/auth/* https://talentgoldplus-96542.firebaseapp.com/__/auth/:splat 200
+/careers /pages/careers.html 200
 /about /pages/about.html 200
 /sports /pages/sports.html 200
 /athletes /pages/athletes.html 200

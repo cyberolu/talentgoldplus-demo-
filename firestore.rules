@@ -1001,6 +1001,13 @@ service cloud.firestore {
        DEFAULT DENY
     ===================================================== */
 
+    // TGP-REC-01: callable functions only, including CV parts.
+    match /recruitmentVacancies/{path=**} { allow read, write: if false; }
+    match /recruitmentApplications/{path=**} { allow read, write: if false; }
+    match /recruitmentAccess/{path=**} { allow read, write: if false; }
+    match /recruitmentLimits/{path=**} { allow read, write: if false; }
+    match /recruitmentAudit/{path=**} { allow read, write: if false; }
+
     match /{document=**} {
 
       allow read,

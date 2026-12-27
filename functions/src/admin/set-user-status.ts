@@ -185,6 +185,9 @@ export const setUserStatus =
       db.batch();
 
 
+    if (status !== "active") {
+      batch.delete(db.collection("recruitmentAccess").doc(userId));
+    }
     batch.update(
       targetUserRef,
       {

@@ -112,3 +112,18 @@ export {
 export {
   deleteUser,
 } from "./admin/delete-user";
+
+// TGP-REC-01: keep global options above the function imports.
+export {
+  recruitmentAccess,
+  saveRecruitmentVacancy,
+  changeRecruitmentVacancyStatus,
+  listRecruitmentVacancies,
+  listRecruitmentAdminVacancies,
+} from "./recruitment/vacancies";
+export {
+  submitRecruitmentApplication,
+  listRecruitmentApplications,
+  reviewRecruitmentApplication,
+  purgeRecruitmentData,
+} from "./recruitment/applications";

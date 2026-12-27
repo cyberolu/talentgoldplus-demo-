@@ -11,6 +11,7 @@ const basePath =
 
 const links = {
   home: "/",
+  careers: "/careers",
   about: "/about",
   sports: "/sports",
   athletes: "/athletes",

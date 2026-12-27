@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Recruitment | TalentGoldPlus Admin</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/recruitment.css">
+</head>
+<body>
+<main class="rec">
+  <div class="intro"><div class="wrap">
+    <a href="/admin/index.html">← Admin dashboard</a>
+    <h1>Recruitment</h1>
+    <p id="account"></p>
+  </div></div>
+  <div class="wrap">
+    <p id="feedback" role="status" tabindex="-1">Checking access…</p>
+    <div id="desk" hidden>
+      <section class="actions">
+        <button id="new" type="button">New vacancy</button>
+        <button id="refresh" type="button" class="quiet">All vacancies</button>
+        <a href="/careers" target="_blank" rel="noopener">View careers page ↗</a>
+        <button id="logout" type="button" class="quiet">Sign out</button>
+      </section>
+      <details id="access" class="panel" hidden>
+        <summary>Recruitment permissions</summary>
+        <p>Only grant access to active administrators authorised to review personal details and download CVs. Superadmins already have access.</p>
+        <label>Administrator’s Firebase UID<input id="target" maxlength="128" autocomplete="off"></label>
+        <div class="actions"><button id="grant">Grant access</button><button id="revoke" class="danger">Revoke access</button></div>
+      </details>
+      <section id="work" tabindex="-1"></section>
+      <section id="candidate" class="panel" tabindex="-1" hidden></section>
+    </div>
+  </div>
+</main>
+<script type="module" src="/js/admin/recruitment.js"></script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Careers and vacancies | TalentGoldPlus</title>
+  <meta name="description" content="Find open roles at Talent Gold Plus and apply directly without a membership.">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/recruitment.css">
+</head>
+<body>
+<div id="siteHeader"></div>
+<main class="rec">
+  <div class="intro"><div class="wrap">
+    <p class="eyebrow">Careers at Talent Gold Plus</p>
+    <h1>Current vacancies</h1>
+    <p>Explore roles with our team. No membership or sign in required.</p>
+  </div></div>
+  <div class="wrap">
+    <p id="feedback" role="status" tabindex="-1">Checking open positions…</p>
+    <div id="vacancies"></div>
+    <section id="apply" class="panel" hidden aria-labelledby="role">
+      <button type="button" class="quiet" id="back">← All vacancies</button>
+      <h2 id="role" tabindex="-1"></h2>
+      <div id="details"></div>
+      <form id="application" method="post" autocomplete="off">
+        <h2>Your application</h2>
+        <p>All fields are required. Please do not include identification documents or medical information.</p>
+        <div class="pair">
+          <label>Full name<input name="name" maxlength="150" autocomplete="name" required></label>
+          <label>Email address<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+        </div>
+        <label>Will you need sponsorship to work in the UK?
+          <select name="work" required>
+            <option value="">Choose an answer</option>
+            <option value="authorised">No, I have the right to work in the UK</option>
+            <option value="sponsorship">Yes, I need sponsorship</option>
+            <option value="unsure">I am not sure</option>
+          </select>
+        </label>
+        <label>Relevant experience<textarea required name="experience" maxlength="4000" rows="5"></textarea></label>
+        <label>Covering letter<textarea required name="letter" maxlength="6000" rows="7"></textarea></label>
+        <label>CV · PDF only, up to 2 MiB<input type="file" required name="cv" accept=".pdf,application/pdf"></label>
+        <label hidden>Leave empty<input tabindex="-1" name="website" autocomplete="off"></label>
+        <p>Talent Gold Plus uses your details to assess your application and contact you. Access is restricted to recruitment staff and expires 180 days after submission. For withdrawal or deletion requests, see our <a href="/privacy#recruitment" target="_blank" rel="noopener">applicant privacy notice</a>.</p>
+        <label class="tick"><input type="checkbox" required name="acknowledged">I have read the applicant privacy notice.</label>
+        <button type="submit">Submit application</button>
+        <p id="result" role="status" tabindex="-1"></p>
+      </form>
+    </section>
+    <section id="receipt" class="panel" tabindex="-1" hidden>
+      <h2>Application received</h2>
+      <p id="confirmation"></p>
+      <p>Save this reference for any <a href="/contact">queries or withdrawal requests</a>.</p>
+      <a href="/careers">Return to vacancies</a>
+    </section>
+  </div>
+</main>
+<div id="siteFooter"></div>
+<script src="/js/components-loader.js"></script>
+<script type="module" src="/js/auth/auth-state.js"></script>
+<script type="module" src="/js/careers.js"></script>
+</body>
+</html>

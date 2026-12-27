@@ -1,105 +1,120 @@
-import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
-import { db } from "../core/firebase-admin";
+import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {FieldPath} from "firebase-admin/firestore";
+import {db} from "../core/firebase-admin";
+import {staff, check, field, key, jobs, audit, grants} from "./shared";
+import seed from "./seed-vacancy.json";
 
-async function recruiter(request: CallableRequest) {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in required.");
-  const user = (await db.collection("users").doc(uid).get()).data();
-  if (user?.status !== "active" || (user.role !== "superadmin" &&
-      !(user.role === "admin" && request.auth?.token.recruitmentAdmin === true))) {
-    throw new HttpsError("permission-denied", "Recruitment access required.");
+const limits = {
+  title: 200, description: 10000, responsibilities: 6000,
+  essentialExperience: 6000, salary: 500, hours: 200, location: 300,
+  sponsorship: 2000,
+};
+
+export function vacancyFields(data: Record<string, unknown>) {
+  const fields: Record<string, string> = {};
+  for (const [name, size] of Object.entries(limits)) {
+    fields[name] = field(data[name], size);
   }
-  return uid;
+  const date = data.closingDate;
+  if (date != null && date !== "") {
+    check(typeof date === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(date) &&
+      Number.isFinite(Date.parse(date)) && new Date(date).toISOString() === date,
+    "Choose a valid closing date and time.");
+  }
+  return {...fields, closingDate: date || null};
 }
 
-function field(value: unknown, max: number): string {
-  if (typeof value !== "string" || !value.trim() || value.length > max) {
-    throw new HttpsError("invalid-argument", "Invalid vacancy field.");
-  }
-  return value.trim();
+export function accepting(v?: FirebaseFirestore.DocumentData, now = Date.now()) {
+  return v?.status === "published" && Date.parse(v.closingDate) > now;
 }
 
-const vacancies = db.collection("recruitmentVacancies");
-
-export const saveRecruitmentVacancy = onCall(async (request) => {
-  const uid = await recruiter(request);
-  const data = request.data ?? {};
-  const id = field(data.id, 100);
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
-    throw new HttpsError("invalid-argument", "Invalid vacancy ID.");
-  }
-  const record = {
-    title: field(data.title, 200),
-    description: field(data.description, 12000),
-    responsibilities: field(data.responsibilities, 8000),
-    essentialExperience: field(data.essentialExperience, 8000),
-    salary: field(data.salary, 500),
-    hours: field(data.hours, 200),
-    location: field(data.location, 300),
-    sponsorship: field(data.sponsorship, 2000),
-    closingDate: field(data.closingDate, 40),
-  };
-  if (!Number.isFinite(Date.parse(record.closingDate))) {
-    throw new HttpsError("invalid-argument", "Invalid closing date.");
-  }
+export const recruitmentAccess = onCall(async (r) => {
+  const actor = await staff(r, r.data?.action !== "check");
+  if (r.data?.action === "check") return actor;
+  const uid = field(r.data?.uid, 128);
+  check(!uid.includes("/") && typeof r.data.enabled === "boolean" && uid !== actor.uid);
   await db.runTransaction(async (tx) => {
-    const ref = vacancies.doc(id);
-    const previous = await tx.get(ref);
-    if (previous.exists && previous.data()?.status !== "draft") {
-      throw new HttpsError("failed-precondition", "Only drafts can be edited.");
+    const target = (await tx.get(db.collection("users").doc(uid))).data();
+    if (r.data.enabled && (target?.status !== "active" || target.role !== "admin")) {
+      throw new HttpsError("failed-precondition", "Select an active administrator.");
     }
-    tx.set(ref, {...record, status: "draft", updatedAt: new Date(), updatedBy: uid});
-    tx.set(db.collection("auditLogs").doc(), {
-      action: "recruitment_vacancy_saved", vacancyId: id,
-      performedBy: uid, createdAt: new Date(),
-    });
+    const ref = grants.doc(uid);
+    if (r.data.enabled) tx.set(ref, {enabled: true, grantedBy: actor.uid, grantedAt: Date.now()});
+    else tx.delete(ref);
+    audit(tx, actor.uid, r.data.enabled ? "grant" : "revoke", {target: uid});
   });
-  return {id};
+  return {ok: true};
 });
 
-export const changeRecruitmentVacancyStatus = onCall(async (request) => {
-  const uid = await recruiter(request);
-  const id = field(request.data?.id, 100);
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
-    throw new HttpsError("invalid-argument", "Invalid vacancy ID.");
-  }
-  const status = request.data?.status;
+export const saveRecruitmentVacancy = onCall(async (r) => {
+  const {uid} = await staff(r);
+  const data = r.data || {};
+  const ref = data.id ? jobs.doc(key(data.id)) : jobs.doc();
+  const record = vacancyFields(data);
   await db.runTransaction(async (tx) => {
-    const ref = vacancies.doc(id);
-    const snap = await tx.get(ref);
-    const current = snap.data();
-    if (!current) throw new HttpsError("not-found", "Vacancy not found.");
-    const allowed = (current.status === "draft" && status === "published") ||
-      (current.status === "published" && status === "closed") ||
-      (current.status === "closed" && status === "archived");
-    if (!allowed) throw new HttpsError("failed-precondition", "Invalid status transition.");
-    if (status === "published" && (!(Date.parse(current.closingDate) > Date.now()) ||
-        request.data?.publicationApproved !== true)) {
-      throw new HttpsError("failed-precondition", "Confirm approval and a future closing date.");
+    const prev = (await tx.get(ref)).data();
+    if ((prev && prev.status !== "draft") || (prev?.revision ?? 0) !== data.revision) {
+      throw new HttpsError("failed-precondition", "Reload the latest draft before editing.");
     }
-    tx.update(ref, {status, updatedAt: new Date(), updatedBy: uid});
-    tx.set(db.collection("auditLogs").doc(), {
-      action: "recruitment_vacancy_status_changed", vacancyId: id,
-      status, performedBy: uid, createdAt: new Date(),
-    });
+    tx.set(ref, {...record, status: "draft", revision: data.revision + 1,
+      updatedAt: Date.now(), updatedBy: uid});
+    audit(tx, uid, "save", {vacancyId: ref.id});
+  });
+  return {id: ref.id};
+});
+
+export const changeRecruitmentVacancyStatus = onCall(async (r) => {
+  const {uid} = await staff(r);
+  const id = key(r.data?.id);
+  const status = r.data.status;
+  await db.runTransaction(async (tx) => {
+    const ref = jobs.doc(id);
+    const v = (await tx.get(ref)).data();
+    if (!v) throw new HttpsError("not-found", "Vacancy not found.");
+    const allowed = (v.status === "draft" && status === "published") ||
+      (v.status === "published" && status === "closed") ||
+      (v.status === "closed" && status === "archived");
+    if (!allowed || r.data.revision !== (v.revision ?? 0)) {
+      throw new HttpsError("failed-precondition", "Vacancy changed. Refresh before continuing.");
+    }
+    if (status === "published") {
+      const record = vacancyFields(v);
+      if (r.data.publicationApproved !== true || !record.closingDate ||
+          !(Date.parse(record.closingDate) > Date.now())) {
+        throw new HttpsError("failed-precondition", "Confirm approval and a future closing date.");
+      }
+    }
+    tx.update(ref, {status, revision: (v.revision ?? 0) + 1,
+      updatedAt: Date.now(), updatedBy: uid});
+    audit(tx, uid, status, {vacancyId: id});
   });
   return {id, status};
 });
 
 export const listRecruitmentVacancies = onCall(async () => {
-  const snapshot = await vacancies.where("status", "==", "published").limit(100).get();
-  return snapshot.docs.flatMap((doc) => {
-    const v = doc.data();
-    if (!(Date.parse(v.closingDate) > Date.now())) return [];
-    return [{id: doc.id, title: v.title, description: v.description,
-      responsibilities: v.responsibilities, essentialExperience: v.essentialExperience,
-      salary: v.salary, hours: v.hours, location: v.location,
-      sponsorship: v.sponsorship, closingDate: v.closingDate}];
-  });
+  const snapshot = await jobs.where("status", "==", "published").get();
+  return snapshot.docs.filter((doc) => accepting(doc.data())).map((doc) => ({
+    id: doc.id, ...vacancyFields(doc.data()),
+  })).sort((a, b) => String(a.closingDate).localeCompare(String(b.closingDate)));
 });
 
-export const listRecruitmentAdminVacancies = onCall(async (request) => {
-  await recruiter(request);
-  const snapshot = await vacancies.limit(100).get();
-  return snapshot.docs.map((doc) => ({...doc.data(), id: doc.id}));
+export const listRecruitmentAdminVacancies = onCall(async (r) => {
+  const {uid} = await staff(r);
+  const ref = jobs.doc(seed.id);
+  await db.runTransaction(async (tx) => {
+    if (!(await tx.get(ref)).exists) {
+      tx.create(ref, {...vacancyFields({...seed,
+        responsibilities: seed.responsibilities.join("\n"),
+        essentialExperience: seed.essentialExperience.join("\n")}),
+      status: "draft", revision: 1, updatedBy: uid, updatedAt: Date.now()});
+      audit(tx, uid, "import-draft", {vacancyId: ref.id});
+    }
+  });
+  let query = jobs.orderBy(FieldPath.documentId()).limit(51);
+  if (r.data?.after) query = query.startAfter(key(r.data.after));
+  const snap = await query.get();
+  return {items: snap.docs.slice(0, 50).map((doc) => {
+    const v = doc.data();
+    return {id: doc.id, ...vacancyFields(v), status: v.status, revision: v.revision ?? 0};
+  }), after: snap.size > 50 ? snap.docs[49].id : null};
 });

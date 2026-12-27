@@ -261,6 +261,9 @@ match /communityPosts/{userId}/{allPaths=**} {
        DEFAULT DENY
     ===================================================== */
 
+    // CVs never go to a public media folder. Reserve this namespace.
+    match /recruitment/{path=**} { allow read, write: if false; }
+
     match /{allPaths=**} {
 
       allow read,

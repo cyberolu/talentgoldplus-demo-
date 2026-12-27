@@ -262,6 +262,7 @@ export const setUserRole =
       db.batch();
 
 
+    batch.delete(db.collection("recruitmentAccess").doc(userId));
     batch.update(
       targetUserRef,
       updateData

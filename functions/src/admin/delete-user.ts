@@ -203,6 +203,7 @@ export const deleteUser =
       cascading deletion.
     */
 
+    batch.delete(db.collection("recruitmentAccess").doc(cleanUserId));
     batch.delete(
       targetUserRef
     );
