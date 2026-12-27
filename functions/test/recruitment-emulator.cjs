@@ -55,7 +55,24 @@ test("staff grants, draft import, publication, guest review and right to erasure
   assert.equal(draft.status, "draft");
   assert.ok(!(await open()).some((v) => v.id === seed.id));
   await denied(submit(guest(seed.id)), "failed-precondition");
-  await denied(transition(admin, seed.id, draft.revision, "published"), "failed-precondition");
+  assert.equal(draft.closingDate, seed.closingDate);
+
+  await denied(
+    transition(admin, seed.id, draft.revision, "published", false),
+    "failed-precondition"
+  );
+
+  const {id: noDeadlineId} = await save(admin, {
+    ...draft, closingDate: null, id: null, revision: 0,
+  });
+
+  await denied(
+    transition(admin, noDeadlineId, 1, "published", true),
+    "failed-precondition"
+  );
+
+  assert.ok(!(await open()).some((v) => v.id === seed.id));
+  assert.ok(!(await open()).some((v) => v.id === noDeadlineId));
   const closingDate = new Date(Date.now()+day).toISOString().slice(0,16)+":00.000Z";
   const {id} = await save(admin, {...draft, closingDate, id: null, revision: 0});
   await denied(transition(admin, id, 1, "published", false), "failed-precondition");

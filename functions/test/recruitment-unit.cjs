@@ -8,7 +8,9 @@ const draft = {...seed, responsibilities: seed.responsibilities.join("\n"),
   essentialExperience: seed.essentialExperience.join("\n")};
 
 test("draft needs no deadline; time is canonical and deadline is exclusive", () => {
-  assert.equal(vacancyFields(draft).closingDate, null);
+  assert.equal(vacancyFields({...draft, closingDate: null}).closingDate, null);
+  assert.equal(vacancyFields(draft).closingDate, seed.closingDate);
+  assert.equal(seed.closingDate, "2027-01-31T23:59:00.000Z");
   const closingDate = "2031-05-10T23:00:00.000Z";
   const role = {...draft, status: "published", closingDate};
   assert.equal(accepting(role, Date.parse(closingDate) - 1), true);
