@@ -65,3 +65,35 @@ Firebase sign-in and sign-out, navigation and redirects, guest submission,
 denied direct access, permission revocation, downloads and scheduled cleanup.
 Confirm rules, functions, schedule and frontend are all included in any
 approved release. Do not use real applicant data in tests.
+
+## TGP-REC-02: recruitment access
+
+A verified callable token identifies the caller; it does not confer staff rights.
+The original recruitment gate required an explicit active status even for the
+legacy superadmin schema. The existing rules and auth-state.js accommodate
+missing status, while registration starts pending and approve-user-account.ts
+sets active/approved. The general requireAdmin helper checks role only.
+Recruitment therefore keeps its own stricter, server-side gate.
+
+* Read the authenticated UID's live Auth account and users/{uid} profile on
+  every staff request. Reject disabled/deleted accounts, missing profiles,
+  invalid sign-in times and sessions older than the Auth revocation cutoff.
+  Do not use a token refresh time, display name, email or client-supplied role.
+* Only an exact superadmin with **neither** status **nor** approvalStatus gets
+  the legacy exception. All other staff require status = active. If present,
+  approvalStatus must equal approved and banned must be false. Null, empty,
+  unknown or explicitly inactive values never qualify.
+* An admin additionally needs recruitmentAccess/{uid}.enabled === true.
+  Only a qualifying superadmin can manage grants. Grant targets must be active
+  admins with an enabled Auth account. Revocation works even after deletion.
+  The dashboard link is navigation only; it does not grant access.
+* No migration, profile writes, rules changes or publication are required.
+  Signed-out users see a login link. A session error calls for signing in
+  again. A permission refusal asks the user to contact a superadmin instead.
+  A denial during review clears applicant details and hides staff controls.
+
+After approval, release only the six staff callables that use the shared gate
+and the reviewed frontend through its existing hosting pipeline. No rules,
+guest intake, purge job or vacancy publication are part of this fix. Check the
+signed-in UID against the expected profile if access is still denied. Do not
+change a live profile just to make this check pass.

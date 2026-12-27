@@ -1,7 +1,7 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {FieldPath} from "firebase-admin/firestore";
-import {db} from "../core/firebase-admin";
-import {staff, check, field, key, jobs, audit, grants} from "./shared";
+import {db, adminAuth} from "../core/firebase-admin";
+import {staff, check, field, key, jobs, audit, grants, eligibleProfile} from "./shared";
 import seed from "./seed-vacancy.json";
 
 const limits = {
@@ -33,9 +33,19 @@ export const recruitmentAccess = onCall(async (r) => {
   if (r.data?.action === "check") return actor;
   const uid = field(r.data?.uid, 128);
   check(!uid.includes("/") && typeof r.data.enabled === "boolean" && uid !== actor.uid);
+  // Revocation must still work for a disabled or deleted target.
+  if (r.data.enabled) {
+    const account = await adminAuth.getUser(uid).catch((error) => {
+      if (error.code === "auth/user-not-found") return null;
+      throw error;
+    });
+    if (!account || account.disabled) {
+      throw new HttpsError("failed-precondition", "Select an active administrator.");
+    }
+  }
   await db.runTransaction(async (tx) => {
     const target = (await tx.get(db.collection("users").doc(uid))).data();
-    if (r.data.enabled && (target?.status !== "active" || target.role !== "admin")) {
+    if (r.data.enabled && (target?.role !== "admin" || !eligibleProfile(target))) {
       throw new HttpsError("failed-precondition", "Select an active administrator.");
     }
     const ref = grants.doc(uid);

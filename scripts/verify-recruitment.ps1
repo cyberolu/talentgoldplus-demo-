@@ -19,7 +19,7 @@ try {
     $tests = 'node --test --test-concurrency=1 functions/test/recruitment-emulator.cjs functions/test/recruitment-storage.cjs'
     npx.cmd --yes firebase-tools@14.27.0 emulators:exec --project demo-tgp-rec --only 'auth,firestore,storage' $tests
     Assert-Exit 'Firebase emulator tests'
-    Write-Host 'TGP-REC-01 verification passed.'
+    Write-Host 'TGP-REC-02 verification passed.'
 } finally {
     Pop-Location
 }

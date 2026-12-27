@@ -24,17 +24,44 @@ export function key(value: unknown) {
   return value;
 }
 
+// Unlike requireAdmin (role only), recruitment must also check session
+// revocation, approval and the separate administrator grant on every call.
+export function eligibleProfile(user?: FirebaseFirestore.DocumentData): boolean {
+  if (!user || (user.role !== "superadmin" && user.role !== "admin")) return false;
+  const has = (name: string) => Object.prototype.hasOwnProperty.call(user, name);
+  if (has("banned") && user.banned !== false) return false;
+  // Only the original superadmin schema qualifies. In particular, null,
+  // empty strings and partially populated review records are NOT absent.
+  if (!has("status")) return user.role === "superadmin" && !has("approvalStatus");
+  return user.status === "active" && (!has("approvalStatus") || user.approvalStatus === "approved");
+}
+
 export async function staff(r: CallableRequest, ownerOnly = false) {
   const uid = r.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in required.");
-  const account = await adminAuth.getUser(uid);
-  const user = (await db.collection("users").doc(uid).get()).data();
-  const owner = user?.role === "superadmin";
-  const assigned = !ownerOnly && user?.role === "admin" &&
-    (await grants.doc(uid).get()).data()?.enabled === true;
-  if (account.disabled || user?.status !== "active" || (!owner && !assigned) ||
-    Number(r.auth?.token.auth_time || 0) * 1000 < Date.parse(account.tokensValidAfterTime || "1970-01-01")) {
-    throw new HttpsError("permission-denied", "Recruitment access required.");
+  const signedIn = r.auth?.token?.auth_time;
+  if (!uid || typeof signedIn !== "number" || !Number.isSafeInteger(signedIn) || signedIn <= 0) {
+    throw new HttpsError("unauthenticated", "Sign in required.");
+  }
+  const account = await adminAuth.getUser(uid).catch((error) => {
+    if (error.code === "auth/user-not-found") {
+      throw new HttpsError("unauthenticated", "Session no longer valid.");
+    }
+    throw error;
+  });
+  const denied = new HttpsError("permission-denied", "Recruitment access required.");
+  if (account.disabled) throw denied;
+  // auth_time is in seconds. A refreshed token does not change the sign-in time.
+  const validFrom = account.tokensValidAfterTime === undefined ?
+    0 : Date.parse(account.tokensValidAfterTime);
+  if (!Number.isFinite(validFrom) || signedIn * 1000 < validFrom) {
+    throw new HttpsError("unauthenticated", "Session no longer valid.");
+  }
+
+  const profile = (await db.collection("users").doc(uid).get()).data();
+  if (!eligibleProfile(profile)) throw denied;
+  const owner = profile?.role === "superadmin";
+  if (!owner && (ownerOnly || (await grants.doc(uid).get()).data()?.enabled !== true)) {
+    throw denied;
   }
   return {uid, owner};
 }

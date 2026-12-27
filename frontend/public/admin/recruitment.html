@@ -7,35 +7,69 @@
   <meta name="referrer" content="no-referrer">
   <title>Recruitment | TalentGoldPlus Admin</title>
   <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/admin.css">
   <link rel="stylesheet" href="/css/recruitment.css">
 </head>
-<body>
-<main class="rec">
-  <div class="intro"><div class="wrap">
-    <a href="/admin/index.html">← Admin dashboard</a>
-    <h1>Recruitment</h1>
-    <p id="account"></p>
-  </div></div>
-  <div class="wrap">
-    <p id="feedback" role="status" tabindex="-1">Checking access…</p>
-    <div id="desk" hidden>
-      <section class="actions">
-        <button id="new" type="button">New vacancy</button>
-        <button id="refresh" type="button" class="quiet">All vacancies</button>
-        <a href="/careers" target="_blank" rel="noopener">View careers page ↗</a>
-        <button id="logout" type="button" class="quiet">Sign out</button>
-      </section>
-      <details id="access" class="panel" hidden>
-        <summary>Recruitment permissions</summary>
-        <p>Only grant access to active administrators authorised to review personal details and download CVs. Superadmins already have access.</p>
-        <label>Administrator’s Firebase UID<input id="target" maxlength="128" autocomplete="off"></label>
-        <div class="actions"><button id="grant">Grant access</button><button id="revoke" class="danger">Revoke access</button></div>
-      </details>
-      <section id="work" tabindex="-1"></section>
-      <section id="candidate" class="panel" tabindex="-1" hidden></section>
+<body class="recruitment-admin">
+<div class="admin-layout">
+  <aside class="admin-sidebar" id="recruitmentNav" hidden>
+    <div class="admin-brand">
+
+      <h2>
+        TalentGoldPlus
+      </h2>
+
+      <p>
+        Admin Panel
+      </p>
+
     </div>
-  </div>
-</main>
+    <nav class="admin-menu" aria-label="Administration">
+        <a href="index.html">Admin Dashboard</a>
+        <a href="/admin/recruitment.html" class="active" aria-current="page">Recruitment</a>
+        <a href="users.html">Users</a>
+        <a href="approvals.html">Approvals</a>
+        <a href="approved-content.html">Approved Content</a>
+        <a href="archived-content.html">Archived Content</a>
+        <a href="reports.html">Reports</a>
+        <a href="../pages/dashboard.html">User Dashboard</a>
+    </nav>
+    <button id="logout" class="admin-logout" type="button">Logout</button>
+  </aside>
+  <main class="admin-main">
+    <header class="admin-topbar">
+      <div>
+        <h1>Recruitment</h1>
+        <p id="account"></p>
+      </div>
+    </header>
+    <div class="rec">
+      <p id="feedback" role="status" tabindex="-1">Checking access…</p>
+      <p id="recovery" hidden>
+        <a href="/admin/index.html">Back to admin dashboard</a>
+        <button type="button" id="switchAccount" class="quiet">Sign out</button>
+      </p>
+      <div id="desk" hidden>
+        <section class="actions">
+          <button id="new" type="button">New vacancy</button>
+          <button id="refresh" type="button" class="quiet">All vacancies</button>
+          <a href="/careers" target="_blank" rel="noopener">View careers page ↗</a>
+        </section>
+        <details id="access" class="panel" hidden>
+          <summary>Recruitment permissions</summary>
+          <p>Only grant access to active administrators authorised to review personal details and download CVs. Superadmins already have access.</p>
+          <label>Administrator’s Firebase UID<input id="target" maxlength="128" autocomplete="off"></label>
+          <div class="actions"><button id="grant">Grant access</button><button id="revoke" class="danger">Revoke access</button></div>
+        </details>
+        <section id="work" tabindex="-1"></section>
+        <section id="candidate" class="panel" tabindex="-1" hidden></section>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="/js/admin/admin-mobile-nav.js" defer></script>
 <script type="module" src="/js/admin/recruitment.js"></script>
 </body>
 </html>

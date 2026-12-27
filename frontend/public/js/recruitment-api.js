@@ -5,12 +5,18 @@ export async function call(name, data = {}) {
   try {
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
-    if (["functions/permission-denied", "functions/unauthenticated"].includes(error.code)) {
-      throw Object.assign(Error("Sign in with an authorised recruitment account."), {denied: true});
+    if (error.code === "functions/unauthenticated") {
+      throw Object.assign(Error("Your session is no longer valid. Sign out and sign in again."),
+        {denied: true, code: error.code});
+    }
+    if (error.code === "functions/permission-denied") {
+      throw Object.assign(Error("Access denied. This account does not have recruitment permission. " +
+        "Contact a superadmin if you need access."), {denied: true, code: error.code});
     }
     if (["functions/invalid-argument", "functions/failed-precondition",
-      "functions/not-found", "functions/resource-exhausted", "functions/permission-denied",
-      "functions/unauthenticated"].includes(error.code)) throw Error(error.message);
+      "functions/not-found", "functions/resource-exhausted"].includes(error.code)) {
+      throw Error(error.message);
+    }
     throw Error("Unable to complete this request. Check your connection and try again.");
   }
 }

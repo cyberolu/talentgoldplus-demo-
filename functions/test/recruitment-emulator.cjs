@@ -156,3 +156,128 @@ test("direct browser reads and writes are denied even with an authenticated toke
     }
   }
 });
+
+// REC-02: real emulator accounts and profiles; never use email or client claims as authority.
+const checkAccess = (uid) => run("recruitmentAccess", uid, {action: "check"});
+const grant = (uid, target, enabled = true) => run("recruitmentAccess", uid,
+  {action: enabled ? "grant" : "revoke", uid: target, enabled});
+
+test("legacy superadmin can manage recruitment without mutating the profile or publishing", async () => {
+  const uid = await user("superadmin");
+  const profile = db.doc("users/" + uid);
+  const legacy = {role: "superadmin", profileCompleted: true};
+  await profile.set(legacy);
+  assert.deepEqual(await checkAccess(uid), {uid, owner: true});
+  assert.ok((await list(uid)).items.some((item) => item.status === "draft"));
+  const admin = await user("admin");
+  await grant(uid, admin);
+  assert.deepEqual(await checkAccess(admin), {uid: admin, owner: false});
+  await denied(grant(admin, uid));
+  await grant(uid, admin, false);
+  await denied(checkAccess(admin));
+  assert.deepEqual((await profile.get()).data(), legacy);
+  assert.ok(!(await open()).some((v) => v.id === seed.id));
+});
+
+test("legacy eligibility is absence only: no partial, unapproved or inactive profiles", async () => {
+  const uid = await user("superadmin");
+  const profile = db.doc("users/" + uid);
+  for (const status of [null, "", false, "pending", "under-review", "rejected", "suspended", "blocked", "deleted",
+    "banned", "disabled", "inactive", "ACTIVE", "unknown"]) {
+    await profile.set({role: "superadmin", status, approvalStatus: "approved"});
+    await denied(checkAccess(uid));
+    await profile.set({role: "superadmin", status});
+    await denied(checkAccess(uid));
+  }
+  for (const approvalStatus of [null, "", "pending", "rejected", "under-review", "unrecognised"]) {
+    await profile.set({role: "superadmin", approvalStatus});
+    await denied(checkAccess(uid));
+    await profile.update({status: "active"});
+    await denied(checkAccess(uid));
+  }
+  for (const record of [{role:"superadmin", approvalStatus:"approved"},
+    {role:"superadmin", banned:true}, {role:"superadmin", status:"active", banned:true},
+    {role:"admin"}, {role:"athlete"}, {role:"SuperAdmin"}, {}, {status:"active"}]) {
+    await profile.set(record);
+    await denied(checkAccess(uid));
+  }
+  await profile.delete();
+  await denied(checkAccess(uid));
+  await profile.set({role:"superadmin", status:"active", approvalStatus:"approved"});
+  assert.equal((await checkAccess(uid)).owner, true);
+});
+
+test("recruitment grants cannot elevate a missing-status admin, a member or a rejected account", async () => {
+  const owner = await user("superadmin");
+  const uid = await user("admin");
+  const profile = db.doc("users/" + uid);
+  const ref = db.doc("recruitmentAccess/" + uid);
+  for (const bad of [{role:"admin"}, {role:"admin", status:null}, {role:"admin", status:"suspended"},
+    {role:"admin", status:"active", approvalStatus:"pending"},
+    {role:"admin", status:"active", approvalStatus:"rejected"}, {role:"athlete", status:"active"}]) {
+    await profile.set(bad);
+    await denied(grant(owner, uid), "failed-precondition");
+    await ref.set({enabled:true});
+    await denied(list(uid));
+    await denied(run("listRecruitmentApplications", uid, {vacancyId:seed.id}));
+    await denied(review(uid, guest(seed.id), "cv"));
+    await grant(owner, uid, false);
+  }
+  await profile.set({role:"admin", status:"active", approvalStatus:"approved"});
+  for (const enabled of [false, "true", 1, null]) {
+    await ref.set({enabled});
+    await denied(checkAccess(uid));
+  }
+  await grant(owner, uid);
+  assert.equal((await checkAccess(uid)).owner, false);
+  await denied(grant(uid, owner, false));
+  await profile.update({role:"athlete"});
+  await denied(checkAccess(uid));
+  await grant(owner, uid, false);
+  assert.equal((await ref.get()).exists, false);
+});
+
+test("disabled or deleted Auth users cannot use a valid legacy profile or an admin grant", async () => {
+  const owner = await user("superadmin");
+  const admin = await user("admin");
+  await db.doc("users/" + owner).set({role:"superadmin"});
+  await grant(owner, admin);
+  for (const uid of [admin, owner]) {
+    await adminAuth.updateUser(uid, {disabled: true});
+    await denied(checkAccess(uid));
+    await denied(list(uid));
+    await denied(review(uid, guest(seed.id), "cv"));
+    await adminAuth.deleteUser(uid);
+    await denied(checkAccess(uid), "unauthenticated");
+  }
+});
+
+test("revocation uses auth_time, not a newer iat; missing/malformed sessions fail closed", async () => {
+  const uid = await user("superadmin");
+  await db.doc("users/" + uid).set({role:"superadmin"});
+  const callWith = (token) => api.recruitmentAccess.run({auth:{uid, token}, data:{action:"check"}});
+  await denied(checkAccess(null), "unauthenticated");
+  for (const auth_time of [null, undefined, "invalid", "12345", 0, -1, NaN, Infinity, 1.5]) {
+    await denied(callWith({auth_time, role:"superadmin"}), "unauthenticated");
+  }
+  await adminAuth.revokeRefreshTokens(uid);
+  const cutoff = Date.parse((await adminAuth.getUser(uid)).tokensValidAfterTime) / 1000;
+  assert.ok(Number.isSafeInteger(cutoff) && cutoff > 1);
+  await denied(callWith({auth_time: cutoff - 1, iat: cutoff + 1}), "unauthenticated");
+  assert.equal((await callWith({auth_time:cutoff})).owner, true);
+  assert.equal((await callWith({auth_time:cutoff + 1})).owner, true);
+});
+
+test("cannot grant to a disabled or deleted admin; can always remove a stale grant", async () => {
+  const owner = await user("superadmin");
+  const uid = await user("admin");
+  const ref = db.doc("recruitmentAccess/" + uid);
+  await adminAuth.updateUser(uid, {disabled: true});
+  await denied(grant(owner, uid), "failed-precondition");
+  assert.equal((await ref.get()).exists, false);
+  await adminAuth.deleteUser(uid);
+  await denied(grant(owner, uid), "failed-precondition");
+  await ref.set({enabled:true});
+  await grant(owner, uid, false);
+  assert.equal((await ref.get()).exists, false);
+});

@@ -11,7 +11,15 @@ let session = 0;
 let accountUid;
 async function call(name, data) {
   const started = session;
-  const result = await invoke(name, data);
+  let result;
+  try {
+    result = await invoke(name, data);
+  } catch (error) {
+    if (started !== session || auth.currentUser?.uid !== accountUid) {
+      throw Error("Account changed. Reload recruitment.");
+    }
+    throw error;
+  }
   if (started !== session || auth.currentUser?.uid !== accountUid) {
     throw Error("Account changed. Reload recruitment.");
   }
@@ -26,6 +34,26 @@ function clear() {
   candidate.replaceChildren();
   candidate.hidden = true;
   work.replaceChildren();
+  active = null;
+}
+
+function lock() {
+  document.querySelector('.admin-mobile-toggle[aria-expanded="true"]')?.click();
+  clear();
+  desk.hidden = true;
+  $("access").hidden = true;
+  $("access").open = false;
+  $("target").value = "";
+  $("recruitmentNav").hidden = true;
+  $("account").textContent = "";
+  $("recovery").hidden = true;
+}
+
+function accessError(error) {
+  lock();
+  feedback.textContent = error.message;
+  $("recovery").hidden = false;
+  feedback.focus();
 }
 
 function task(handler) {
@@ -41,8 +69,8 @@ function task(handler) {
     } catch (error) {
       if (previous !== session) return;
       if (error.denied) {
-        clear();
-        desk.hidden = true;
+        accessError(error);
+        return;
       }
       feedback.textContent = error.message;
       feedback.focus();
@@ -210,7 +238,19 @@ async function review(job, person, after) {
 
 $("new").onclick = () => edit();
 $("refresh").onclick = task(() => vacancies());
-$("logout").onclick = () => signOut(auth);
+async function logout() {
+  session++;
+  lock();
+  feedback.textContent = "Signing out…";
+  try {
+    await signOut(auth);
+    location.replace("/login");
+  } catch {
+    accessError(Error("Sign out failed. Please try again."));
+  }
+}
+$("logout").onclick = logout;
+$("switchAccount").onclick = logout;
 for (const action of ["grant", "revoke"]) {
   $(action).onclick = task(async () => {
     const uid = $("target").value.trim();
@@ -223,20 +263,17 @@ for (const action of ["grant", "revoke"]) {
 
 onAuthStateChanged(auth, async (user) => {
   if (session && accountUid !== user?.uid) {
-    clear();
-    desk.hidden = true;
+    session++;
+    lock();
     location.reload();
     return;
   }
   accountUid = user?.uid;
   const current = ++session;
-  $("account").textContent = "";
-  desk.hidden = true;
+  lock();
   desk.inert = false;
-  $("access").hidden = true;
-  clear();
   if (!user) {
-    feedback.replaceChildren("Please sign in with your recruitment account. ");
+    feedback.replaceChildren("Sign in to check recruitment access. ");
     const link = el("a", "Sign in");
     link.href = "/login";
     feedback.append(link);
@@ -246,11 +283,12 @@ onAuthStateChanged(auth, async (user) => {
     const actor = await call("recruitmentAccess", {action: "check"});
     if (current !== session) return;
     $("account").textContent = user.email || actor.uid;
-    $("access").hidden = !actor.owner;
+    $("recruitmentNav").hidden = false;
+    $("access").hidden = actor.owner !== true;
     desk.hidden = false;
     await task(() => vacancies())();
   } catch (err) {
-    feedback.textContent = err.message;
+    if (current === session) accessError(err);
   }
 });
 
@@ -258,8 +296,7 @@ onAuthStateChanged(auth, async (user) => {
 // Do not restore CVs or candidate details from the browser back/forward cache.
 window.addEventListener("pagehide", () => {
   session++;
-  desk.hidden = true;
-  clear();
+  lock();
 });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();

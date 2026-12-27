@@ -82,3 +82,28 @@
   .rec .actions { gap: .3rem .65rem; }
   .rec input[type=file] { font-size: .9rem; }
 }
+
+
+/* Keep the public careers page independent of the shared admin shell. */
+.recruitment-admin .admin-sidebar[hidden] { display: none !important; }
+.recruitment-admin .admin-layout:has(.admin-sidebar[hidden]) { display: block; }
+.recruitment-admin .admin-sidebar[hidden] + main .admin-mobile-toggle { display: none !important; }
+.recruitment-admin .admin-topbar { overflow-wrap: anywhere; }
+.recruitment-admin .admin-topbar > div { min-width: 0; }
+.recruitment-admin .rec {
+  --accent: var(--gold);
+  --line: #e7e7e7;
+  background: transparent;
+  min-height: 0;
+  padding: 0;
+}
+.recruitment-admin .rec .panel { border-radius: 1.125rem; }
+.recruitment-admin .rec .actions { margin-bottom: .75rem; }
+.recruitment-admin .rec #feedback:empty { display: none; }
+.recruitment-admin .rec #feedback:not(:empty) {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border-left: 4px solid var(--gold);
+  background: white;
+}
+.recruitment-admin .rec #recovery { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
