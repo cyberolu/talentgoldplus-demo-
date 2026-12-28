@@ -36,7 +36,7 @@ export function eligibleProfile(user?: FirebaseFirestore.DocumentData): boolean 
   return user.status === "active" && (!has("approvalStatus") || user.approvalStatus === "approved");
 }
 
-export async function staff(r: CallableRequest, ownerOnly = false) {
+export async function staff(r: CallableRequest, ownerOnly = false, tx?: Transaction) {
   const uid = r.auth?.uid;
   const signedIn = r.auth?.token?.auth_time;
   if (!uid || typeof signedIn !== "number" || !Number.isSafeInteger(signedIn) || signedIn <= 0) {
@@ -57,19 +57,25 @@ export async function staff(r: CallableRequest, ownerOnly = false) {
     throw new HttpsError("unauthenticated", "Session no longer valid.");
   }
 
-  const profile = (await db.collection("users").doc(uid).get()).data();
+  // Published edits read both documents in the same transaction as the vacancy.
+  const read = (ref: FirebaseFirestore.DocumentReference) => tx ? tx.get(ref) : ref.get();
+  const profile = (await read(db.collection("users").doc(uid))).data();
   if (!eligibleProfile(profile)) throw denied;
   const owner = profile?.role === "superadmin";
-  if (!owner && (ownerOnly || (await grants.doc(uid).get()).data()?.enabled !== true)) {
+  if (!owner && (ownerOnly || (await read(grants.doc(uid))).get("enabled") !== true)) {
     throw denied;
   }
   return {uid, owner};
 }
 
 export function audit(tx: Transaction, uid: string, action: string,
-  details: Record<string, string> = {}) {
+  details: Record<string, string> | {
+    vacancyId: string; previousRevision: number; revision: number;
+    changes: Record<string, {before: string; after: string}>;
+  } = {}) {
+  const now = Date.now();
   tx.create(db.collection("recruitmentAudit").doc(), {
-    action, performedBy: uid, ...details, createdAt: Date.now(),
-    expiresAt: Date.now() + 180 * day,
+    action, performedBy: uid, ...details, createdAt: now,
+    expiresAt: now + 180 * day,
   });
 }

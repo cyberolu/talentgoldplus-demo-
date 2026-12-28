@@ -117,6 +117,7 @@ export {
 export {
   recruitmentAccess,
   saveRecruitmentVacancy,
+  editPublishedRecruitmentVacancy,
   changeRecruitmentVacancyStatus,
   listRecruitmentVacancies,
   listRecruitmentAdminVacancies,

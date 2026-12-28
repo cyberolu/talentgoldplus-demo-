@@ -15,8 +15,24 @@
   particularly title, salary, hours and sponsorship. Import never publishes.
   Save a future deadline and explicitly confirm approval to publish. Input uses
   the operator's local time; displays use UK time. The server rejects submissions
-  at or after the deadline. Close and then archive when finished. Published
-  adverts cannot be edited in place; use a fresh draft for a corrected advert.
+  at or after the deadline. Close and then archive when finished.
+* **TGP-REC-03:** For a published advert before its deadline, select **Edit
+  vacancy**, review the existing terms and choose **Save changes**. Confirm the
+  approved changes and UK deadline. The advert stays published under the same
+  ID. Corrections can change pay, hours, wording and the future deadline.
+  Closing, archiving and expiry cannot be reversed by editing. For a different
+  role, create a new vacancy instead. Existing applications keep the title at
+  submission, stage, original retention period and CV. Contact affected
+  applicants separately if needed; saving does not notify them.
+* The editPublishedRecruitmentVacancy staff callable checks the live grant,
+  role, published status, future deadlines, approval and exact revision. A
+  conflict leaves the edit form intact: copy any changes, reload the latest
+  advert and review again rather than overwriting it. The transaction also
+  creates a private edit-published audit event with vacancy ID, actor, time,
+  old/new revisions and before/after values for changed advert fields only.
+  Existing 180-day audit expiry applies. Do not put personal details in adverts.
+* Release the new callable before the admin JavaScript. No profile migration,
+  permissions, rules, application backfill or status changes are needed.
 * Select Applications to review, download, change stage or erase. Withdrawal is
   a stage, not immediate deletion. Verify identity before acting on a rights
   request. Use confirmed erasure to remove both the record and CV early.
@@ -24,7 +40,7 @@
 
 ## Controls and operations
 
-The function entry point exports eight callables and purgeRecruitmentData.
+The function entry point exports nine callables and purgeRecruitmentData.
 Public reads return only open adverts. All staff calls check live account,
 role, status and recruitment permissions. Changes use revision checks. Browser
 access to recruitment collections is denied by rules, including CV documents.

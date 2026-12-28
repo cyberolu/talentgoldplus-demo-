@@ -281,3 +281,158 @@ test("cannot grant to a disabled or deleted admin; can always remove a stale gra
   await grant(owner, uid, false);
   assert.equal((await ref.get()).exists, false);
 });
+
+// TGP-REC-03: edit only synthetic jobs inside the guarded demo project.
+const closing = (days) => new Date(Date.now() + days * day).toISOString().slice(0,16) + ":00.000Z";
+async function liveFixture(uid) {
+  const {id: seedId, revision: seedRevision, status, ...fields} = (await list(uid)).items
+    .find((job) => job.id === seed.id);
+  assert.ok(seedId && seedRevision && status === "draft");
+  const job = {...fields, title:"Synthetic vacancy", closingDate:closing(5)};
+  const {id} = await save(uid, {...job, id:null, revision:0});
+  await transition(uid, id, 1, "published");
+  return {...job, id, revision:2, publicationApproved:true};
+}
+const editLive = (uid, data) => run("editPublishedRecruitmentVacancy", uid, data);
+const editsFor = async (id) => (await db.collection("recruitmentAudit")
+  .where("vacancyId", "==", id).get()).docs.map((d) => d.data())
+  .filter((event) => event.action === "edit-published");
+
+test("published correction keeps the vacancy ID, applicant history, retention and CV bytes", async () => {
+  const owner = await user("superadmin");
+  const admin = await user("admin");
+  await grant(owner, admin);
+  const job = await liveFixture(owner);
+  const ref = jobs.doc(job.id);
+  await ref.update({publishedAt:1234, internal:"not public"});
+  const person = guest(job.id);
+  const pdf = Buffer.alloc(800000, 32);
+  pdf.write("%PDF-1.7\n");
+  pdf.write("%%EOF", pdf.length - 5);
+  person.cv = pdf.toString("base64");
+  await submit(person, "192.0.2.51");
+  await review(admin, person, "stage", {stage:"shortlisted", revision:1});
+  const candidate = applications.doc(person.reference);
+  const before = (await candidate.get()).data();
+  const parts = () => candidate.collection("cv").get().then((s) => s.docs.map((d) => d.data()));
+  const files = await parts();
+  assert.ok(files.length > 1);
+  const update = {...job, title:"Updated vacancy", salary:"£54,000 per year", hours:"36 hours",
+    description:"New description", responsibilities:"One\nTwo", essentialExperience:"New requirements",
+    sponsorship:"Updated sponsorship wording", location:"Remote in the UK", closingDate:closing(8)};
+  assert.deepEqual(await editLive(admin, update), {id:job.id, revision:3});
+  const stored = (await ref.get()).data();
+  assert.equal(stored.status, "published");
+  assert.equal(stored.revision, 3);
+  assert.equal(stored.updatedBy, admin);
+  assert.equal(stored.publishedAt, 1234);
+  assert.equal(stored.internal, "not public");
+  const {id, revision, publicationApproved, ...advert} = update;
+  assert.ok(revision === 2 && publicationApproved);
+  assert.deepEqual((await open()).find((job) => job.id === id), {id, ...advert});
+  assert.deepEqual((await candidate.get()).data(), before);
+  assert.deepEqual(await parts(), files);
+  assert.equal((await review(admin, person, "cv")).cv, person.cv);
+  assert.equal((await review(admin, person, "view")).stage, "shortlisted");
+  const another = guest(id);
+  await submit(another, "192.0.2.52");
+  assert.equal((await applications.doc(another.reference).get()).get("title"), update.title);
+  const rows = await run("listRecruitmentApplications", admin, {vacancyId:id});
+  assert.deepEqual(rows.items.map((item) => item.id).sort(), [person.reference, another.reference].sort());
+  const logs = await editsFor(id);
+  assert.equal(logs.length, 1);
+  const [log] = logs;
+  assert.equal(log.performedBy, admin);
+  assert.equal(log.previousRevision, 2);
+  assert.equal(log.revision, 3);
+  assert.ok(log.createdAt >= stored.updatedAt);
+  assert.equal(log.expiresAt, log.createdAt + 180 * day);
+  for (const [name, value] of Object.entries(advert)) {
+    assert.deepEqual(log.changes[name], {before:job[name], after:value});
+  }
+  assert.deepEqual(Object.keys(log.changes).sort(), Object.keys(advert).sort());
+  assert.ok(!JSON.stringify(log).includes(person.email) && !JSON.stringify(log).includes(person.reference));
+  await denied(transition(admin, id, 2, "closed"), "failed-precondition");
+  await transition(admin, id, 3, "closed");
+  await denied(submit(guest(id), "192.0.2.53"), "failed-precondition");
+  assert.equal((await review(admin, person, "cv")).cv, person.cv);
+});
+
+test("published edit enforces sign-in, grant, profile, disabled account and revocation", async () => {
+  const owner = await user("superadmin");
+  const admin = await user("admin");
+  const job = await liveFixture(owner);
+  const ref = jobs.doc(job.id);
+  const original = (await ref.get()).data();
+  const payload = {...job, title:"Corrected title"};
+  await denied(editLive(null, payload), "unauthenticated");
+  await denied(editLive(await user("athlete"), payload));
+  await denied(editLive(admin, payload));
+  await grant(owner, admin);
+  await grant(owner, admin, false);
+  await denied(editLive(admin, payload));
+  await grant(owner, admin);
+  await db.doc("users/" + admin).update({status:"suspended"});
+  await denied(editLive(admin, payload));
+  await db.doc("users/" + admin).update({status:"active"});
+  await adminAuth.updateUser(admin, {disabled:true});
+  await denied(editLive(admin, payload));
+  await adminAuth.revokeRefreshTokens(owner);
+  await denied(api.editPublishedRecruitmentVacancy.run({
+    auth:{uid:owner, token:{auth_time:1}}, data:payload,
+  }), "unauthenticated");
+  assert.deepEqual((await ref.get()).data(), original);
+  assert.deepEqual(await editsFor(job.id), []);
+});
+
+test("live editing rejects invalid terms, stale revisions, status injection and non-open adverts", async () => {
+  const uid = await user("superadmin");
+  const job = await liveFixture(uid);
+  const ref = jobs.doc(job.id);
+  const before = (await ref.get()).data();
+  const edit = (more) => editLive(uid, {...job, title:"Corrected title", ...more});
+  for (const invalid of [{revision:0}, {revision:undefined}, {revision:"2"}, {revision:1.5},
+    {title:" "}, {description:"a".repeat(10001)}, {salary:null}, {hours:""},
+    {closingDate:"2031-02-30T12:00:00.000Z"}, {status:"draft"}, {updatedBy:"spoof"},
+    {performedBy:"spoof"}, {id:"../other"}, {revision:-1}]) {
+    await denied(edit(invalid), "invalid-argument");
+  }
+  for (const invalid of [{revision:1}, {revision:3}, {publicationApproved:false},
+    {publicationApproved:"true"}, {publicationApproved:undefined}, {closingDate:closing(-1)},
+    {closingDate:null}, {closingDate:""}]) {
+    await denied(edit(invalid), "failed-precondition");
+  }
+  await denied(editLive(uid, job), "invalid-argument");
+  await denied(edit({title:"   " + job.title + "  "}), "invalid-argument");
+  await denied(edit({revision:Number.MAX_SAFE_INTEGER}), "invalid-argument");
+  await denied(edit({id:randomUUID()}), "not-found");
+  await denied(save(uid, {...job, title:"Bypass via draft"}), "failed-precondition");
+  assert.deepEqual((await ref.get()).data(), before);
+  for (const status of ["draft", "closed", "archived", "published"]) {
+    const fixture = {...before, status, closingDate:closing(status === "published" ? -1 : 2)};
+    await ref.set(fixture);
+    await denied(edit({closingDate:closing(4)}), "failed-precondition");
+    assert.deepEqual((await ref.get()).data(), fixture);
+  }
+  assert.deepEqual(await editsFor(job.id), []);
+});
+
+test("two staff editing the same revision produce one winner and one atomic audit entry", async () => {
+  const uid = await user("superadmin");
+  const admin = await user("admin");
+  await grant(uid, admin);
+  const job = await liveFixture(uid);
+  const attempts = await Promise.allSettled([uid, admin].map((actor, i) =>
+    editLive(actor, {...job, hours:(35+i) + " hours"})));
+  assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(attempts.find((result) => result.status === "rejected").reason.code, "failed-precondition");
+  const saved = (await jobs.doc(job.id).get()).data();
+  assert.equal(saved.revision, 3);
+  assert.equal(saved.hours, (attempts[0].status === "fulfilled" ? "35" : "36") + " hours");
+  const logs = await editsFor(job.id);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].performedBy, saved.updatedBy);
+  assert.deepEqual(logs[0].changes, {hours:{before:job.hours, after:saved.hours}});
+  await denied(editLive(uid, {...job, hours:"40 hours"}), "failed-precondition");
+  assert.equal((await editsFor(job.id)).length, 1);
+});

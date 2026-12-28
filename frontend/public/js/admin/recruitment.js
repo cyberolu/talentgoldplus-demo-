@@ -100,7 +100,7 @@ async function vacancies(after = null) {
   for (const job of page.items) {
     const card = el("article");
     card.className = "panel";
-    const expired = job.status === "published" && Date.parse(job.closingDate) <= Date.now();
+    const expired = job.status === "published" && !(Date.parse(job.closingDate) > Date.now());
     card.append(el("strong", expired ? "Deadline passed · close vacancy" : job.status.toUpperCase()),
       el("h3", job.title), el("p", job.closingDate ? "Closes " + date(job.closingDate) : "No closing date set"));
     const advert = el("details");
@@ -109,6 +109,9 @@ async function vacancies(after = null) {
     const bar = controls();
     if (job.status === "draft") bar.append(button("Edit draft", () => edit(job), "quiet"));
     else bar.append(button("Applications", task(() => applicants(job))));
+    if (job.status === "published" && !expired) {
+      bar.append(button("Edit vacancy", () => edit(job, after), "quiet"));
+    }
     if (nextStage[job.status]) {
       bar.append(button(actions[job.status], task(async () => {
         const publish = job.status === "draft";
@@ -130,21 +133,28 @@ async function vacancies(after = null) {
   active = work;
 }
 
-function edit(job = {}) {
+function edit(job = {}, after = null) {
   clear();
+  const live = job.status === "published";
   const form = el("form");
   form.className = "panel";
-  form.append(el("h2", job.id ? "Edit draft" : "Create vacancy"),
-    el("p", "Use one line per responsibility or requirement. Saving does not publish the advert."));
+  const heading = live ? "Edit vacancy" : job.id ? "Edit draft" : "Create vacancy";
+  form.append(el("h2", heading), el("p", live ?
+    "Saving updates the public advert immediately. Existing applications and CVs stay attached. " +
+    "Applicants will not be notified automatically." :
+    "Use one line per responsibility or requirement. Saving does not publish the advert."));
+  const labels = new Map();
   for (const [name, label, limit] of [["title", "Job title", 200], ["location", "Location", 300],
     ["salary", "Salary and conditions", 500], ["hours", "Hours", 200],
     ["description", "Role description", 10000], ["responsibilities", "Key responsibilities", 6000],
     ["essentialExperience", "Essential experience", 6000], ["sponsorship", "Sponsorship wording", 2000],
     ["closingDate", "Closing date and time (your local time)", 0]]) {
+    labels.set(name, label);
     const row = el("label", label);
     const input = el(limit > 300 ? "textarea" : "input");
     if (!limit) {
       input.type = "datetime-local";
+      input.required = live;
       if (job.closingDate) {
         const value = new Date(job.closingDate);
         input.value = new Date(+value - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -159,15 +169,32 @@ function edit(job = {}) {
     row.append(input);
     form.append(row);
   }
-  const save = el("button", "Save draft");
+  const save = el("button", live ? "Save changes" : "Save draft");
   save.type = "submit";
-  form.append(controls(save, button("Cancel", task(() => vacancies()), "quiet")));
+  form.append(controls(save, button("Cancel", task(() => vacancies(after)), "quiet")));
   form.onsubmit = task(async () => {
     const data = Object.fromEntries(new FormData(form));
     data.closingDate = data.closingDate ? new Date(data.closingDate).toISOString() : null;
-    await call("saveRecruitmentVacancy", {...data, id: job.id || null, revision: job.revision || 0});
-    await vacancies();
-    feedback.textContent = "Draft saved. It is not public.";
+    if (live) {
+      if (!(Date.parse(data.closingDate) > Date.now())) throw Error("Choose a future closing date and time.");
+      const changed = [];
+      for (const [name, label] of labels) {
+        data[name] = data[name].trim();
+        if (data[name] !== job[name]) changed.push(label);
+      }
+      if (!changed.length) throw Error("Change at least one field before saving.");
+      const summary = "Changes to: " + changed.join(", ") + ".\nCloses " + date(data.closingDate);
+      if (!confirm(job.title + "\n" + summary +
+        "\nI confirm these changes are approved. Update the live advert now?")) return;
+      await call("editPublishedRecruitmentVacancy", {...data, id: job.id, revision: job.revision,
+        publicationApproved: true});
+      await vacancies(after);
+      feedback.textContent = "Vacancy updated. The changes are live.";
+    } else {
+      await call("saveRecruitmentVacancy", {...data, id: job.id || null, revision: job.revision || 0});
+      await vacancies(after);
+      feedback.textContent = "Draft saved. It is not public.";
+    }
   });
   work.append(form);
   form.elements.namedItem("title").focus();

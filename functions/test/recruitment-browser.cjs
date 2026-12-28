@@ -145,3 +145,75 @@ test("admin screen separates anonymous, denied, granted and owner access and cle
     for (const id of ["desk","recruitmentNav","access","candidate"]) assert.equal($(id).hidden, true, id);
   }
 });
+
+test("live editor is open-only, prefilled, cancellable and confirms the original revision", async () => {
+  const source = content("js/admin/recruitment.js").replace(/^import .*;$/gm, "");
+  const elements = new Map();
+  const nodes = (root) => [root, ...root.children.flatMap(nodes)];
+  const el = (tag, text) => ({
+    tagName: tag.toUpperCase(), textContent:text, children:[], focus(){},
+    replaceChildren(...items) { this.children = items; },
+    append(...items) { this.children.push(...items); },
+    elements: {namedItem:()=>({focus(){}})},
+  });
+  const $ = (id) => {
+    if (!elements.has(id)) elements.set(id, el("div"));
+    return elements.get(id);
+  };
+  const button = (text, onclick) => Object.assign(el("button", text), {onclick});
+  const formData = class {
+    constructor(form) {
+      return nodes(form).filter((n) => n.name).map((n) => [n.name, n.value]);
+    }
+  };
+  const future = "2099-06-03T18:00:00.000Z";
+  const job = {id:"test", revision:7, title:"Partnerships", salary:"£51,000", hours:"37.5",
+    location:"Remote", description:"Synthetic job", responsibilities:"Example duties",
+    essentialExperience:"Example requirements", sponsorship:"No guarantee", closingDate:future};
+  const items = ["draft","published","closed","archived"].map((status) => ({...job,status}));
+  items.push({...job, status:"published", closingDate:"2001-01-01T00:00:00.000Z"});
+  const writes = [];
+  let conflict = true;
+  const invoke = async (name, data) => {
+    if (name === "listRecruitmentAdminVacancies") return {items};
+    if (conflict) throw Error("Vacancy changed. Reload the latest advert before editing.");
+    writes.push({name,data});
+  };
+  let approved = false;
+  const ui = {auth:{currentUser:null}, $, el, button, details:()=>el("div"), date:String,
+    invoke, FormData:formData, onAuthStateChanged(){}, window:{addEventListener(){}},
+    confirm:(summary) => {assert.match(summary, /Hours/); return approved;},
+  };
+  require("node:vm").runInNewContext(source, ui);
+  await ui.vacancies();
+  const cards = nodes($("work")).filter((n) => n.tagName === "ARTICLE");
+  const find = (root, text) => nodes(root).find((n) => n.tagName === "BUTTON" && n.textContent === text);
+  assert.equal(cards.length, 5);
+  assert.ok(find(cards[0], "Edit draft"));
+  assert.ok(find(cards[1], "Applications"));
+  assert.ok(find(cards[1], "Close vacancy"));
+  assert.deepEqual(cards.map((card) => !!find(card, "Edit vacancy")), [false,true,false,false,false]);
+  find(cards[1], "Edit vacancy").onclick();
+  const form = nodes($("work")).find((n) => n.tagName === "FORM");
+  const inputs = Object.fromEntries(new formData(form));
+  assert.equal(inputs.salary, job.salary);
+  assert.equal(new Date(inputs.closingDate).toISOString(), future);
+  assert.equal(nodes(form).find((n) => n.name === "closingDate").required, true);
+  assert.match(form.children[0].textContent, /Edit vacancy/);
+  assert.ok(find(form, "Save changes"));
+  nodes(form).find((n) => n.name === "hours").value = "30 hours";
+  await form.onsubmit();
+  assert.equal(writes.length, 0);
+  approved = true;
+  await form.onsubmit();
+  assert.match($("feedback").textContent, /Reload the latest/);
+  assert.ok(nodes($("work")).includes(form));
+  assert.equal(new Map(new formData(form)).get("hours"), "30 hours");
+  assert.equal(writes.length, 0);
+  conflict = false;
+  await form.onsubmit();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].name, "editPublishedRecruitmentVacancy");
+  assert.deepEqual({...writes[0].data}, {...job, hours:"30 hours", publicationApproved:true});
+  assert.match($("feedback").textContent, /live/);
+});

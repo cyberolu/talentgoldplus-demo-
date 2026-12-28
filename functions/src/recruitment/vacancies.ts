@@ -73,6 +73,49 @@ export const saveRecruitmentVacancy = onCall(async (r) => {
   return {id: ref.id};
 });
 
+// A live correction is never a draft save or a status transition.
+export const editPublishedRecruitmentVacancy = onCall(async (r) => {
+  const data = r.data || {};
+  return db.runTransaction(async (tx) => {
+    const {uid} = await staff(r, false, tx);
+    const id = key(data.id);
+    const ref = jobs.doc(id);
+    const current = (await tx.get(ref)).data();
+    if (!current) throw new HttpsError("not-found", "Vacancy not found.");
+    const now = Date.now();
+    if (!accepting(current, now)) {
+      throw new HttpsError("failed-precondition", "Only an open, published vacancy can be edited.");
+    }
+    check(Number.isSafeInteger(data.revision) && data.revision > 0 &&
+      data.revision < Number.MAX_SAFE_INTEGER, "A valid vacancy revision is required.");
+    if (current.revision !== data.revision) {
+      throw new HttpsError("failed-precondition", "Vacancy changed. Reload the latest advert before editing.");
+    }
+    if (data.publicationApproved !== true) {
+      throw new HttpsError("failed-precondition", "Confirm approval before updating the live advert.");
+    }
+    const record = vacancyFields(data);
+    const allowed = new Set([...Object.keys(record), "id", "revision", "publicationApproved"]);
+    check(Object.keys(data).every((name) => allowed.has(name)), "Unexpected vacancy field.");
+    if (!record.closingDate || !(Date.parse(record.closingDate) > now)) {
+      throw new HttpsError("failed-precondition", "Choose a future closing date and time.");
+    }
+
+    // Only validated advert fields enter the diff. Never copy arbitrary document
+    // metadata, client-supplied audit fields, applicant records or CVs.
+    const changes: Record<string, {before: string; after: string}> = {};
+    for (const [name, value] of Object.entries(record)) {
+      if (value === null || current[name] === value) continue;
+      changes[name] = {before: current[name], after: value};
+    }
+    check(Object.keys(changes).length > 0, "Change at least one field before saving.");
+    const revision = data.revision + 1;
+    tx.update(ref, {...record, revision, updatedAt: now, updatedBy: uid});
+    audit(tx, uid, "edit-published", {vacancyId: id, previousRevision: data.revision, revision, changes});
+    return {id, revision};
+  });
+});
+
 export const changeRecruitmentVacancyStatus = onCall(async (r) => {
   const {uid} = await staff(r);
   const id = key(r.data?.id);
